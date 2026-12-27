@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Set up a project the house way. Dry run unless --apply. Never overwrites a file."""
+
+import argparse, json, subprocess, sys
+from pathlib import Path
+
+TEMPLATE = Path(__file__).resolve().parent / "template"
+PACKAGE = {
+    "private": True,
+    "type": "module",
+    "scripts": {"check": "bash scripts/check.sh"},
+    "devDependencies": {"@eslint/js": "^10.0.1", "@stylistic/eslint-plugin": "^6.1.1", "eslint": "^10.17.0", "typescript": "~5.9.3", "typescript-eslint": "^8.77.0"},
+}
+
+
+def git(project: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(project), *args], capture_output=True, text=True).stdout.strip()
+
+
+def is_empty(project: Path) -> bool:
+    return not project.exists() or all(entry.name == ".git" for entry in project.iterdir())
+
+
+def planned_files(project: Path, is_new: bool) -> dict[str, bytes]:
+    files = {}
+    for source in sorted(TEMPLATE.rglob("*")):
+        if source.is_file() and "__pycache__" not in source.parts:
+            name = source.relative_to(TEMPLATE).as_posix()
+            files[".gitignore" if name == "gitignore" else name] = source.read_bytes()
+    if is_new:
+        files["package.json"] = (json.dumps({"name": project.name, **PACKAGE}, indent=2) + "\n").encode()
+    return files
+
+
+def skill_links() -> list[str]:
+    return sorted(folder.name for folder in (TEMPLATE / ".agents/skills").iterdir() if folder.is_dir())
+
+
+def missing_links(project: Path) -> list[str]:
+    links = [(name, project / ".claude/skills" / name) for name in skill_links()]
+    return [name for name, link in links if not (link.exists() or link.is_symlink())]
+
+
+def inside(project: Path, path: Path) -> bool:
+    """A symlinked folder must not lead writes outside the project."""
+    return path.parent.resolve().is_relative_to(project)
+
+
+def plan(project: Path, files: dict[str, bytes]) -> tuple[list[str], list[str], list[str]]:
+    create, same, conflict = [], [], []
+    for name, content in files.items():
+        target = project / name
+        if not (target.exists() or target.is_symlink()):
+            (create if inside(project, target) else conflict).append(name)
+        elif target.is_file() and target.read_bytes() == content:
+            same.append(name)
+        else:
+            conflict.append(name)
+    return create, same, conflict
+
+
+def write(project: Path, files: dict[str, bytes], create: list[str], conflict: list[str]) -> None:
+    if not git(project, "rev-parse", "--git-dir"):
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+    for name in create:
+        target = project / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(files[name])
+        if name.endswith(".sh"):
+            target.chmod(0o755)
+    for skill in missing_links(project):
+        link = project / ".claude/skills" / skill
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if inside(project, link):
+            link.symlink_to(Path("../../.agents/skills") / skill)
+    proposed = project / ".work/zen"
+    for name in conflict:
+        target = proposed / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(files[name])
+    if conflict:
+        (proposed / ".gitignore").write_text("*\n")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--apply", action="store_true", help="write the files")
+    options = parser.parse_args()
+    project = options.project.expanduser().resolve()
+    if project.exists() and not project.is_dir():
+        sys.exit(f"{project} is not a folder")
+    top = git(project, "rev-parse", "--show-toplevel") if project.exists() else ""
+    if top and Path(top).resolve() != project:
+        sys.exit(f"run this on the repository root: {top}")
+    is_new = is_empty(project)
+    if options.apply:
+        project.mkdir(parents=True, exist_ok=True)
+    files = planned_files(project, is_new)
+    create, same, conflict = plan(project, files)
+    print(f"{'New' if is_new else 'Existing'} project: {project}")
+    print(f"{'Creating' if options.apply else 'Would create'} {len(create)} files and {len(missing_links(project))} skill links:")
+    print("".join(f"  + {name}\n" for name in create), end="")
+    if same:
+        print(f"Already there and identical: {len(same)}")
+    if conflict:
+        print(f"Kept yours, merge by hand ({len(conflict)}): " + ", ".join(conflict))
+    if options.apply:
+        write(project, files, create, conflict)
+        if conflict:
+            print("Proposed versions are in .work/zen/ (ignored by git).")
+    else:
+        print("Nothing was written. Add --apply to write.")
+        return 0
+    print("Next: fill in .agents/skills/zen-verify/app.md, then run: python3 scripts/house_check")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

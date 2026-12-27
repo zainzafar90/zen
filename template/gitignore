@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+__pycache__/
+.env*
+
+# working notes never get committed
+.work/
+ai-help/
+plans/
+specs/
+docs/superpowers/
