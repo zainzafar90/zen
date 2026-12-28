@@ -20,13 +20,16 @@ def git(*args: str) -> str:
 
 def base_commit() -> str:
     """HOUSE_BASE, else where this branch left the default one."""
-    for ref in filter(None, [os.environ.get("HOUSE_BASE"), "origin/HEAD", "origin/main", "main", "HEAD"]):
+    if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", "HEAD"], capture_output=True).returncode:
+        return EMPTY_TREE
+    named = os.environ.get("HOUSE_BASE")
+    for ref in [named] if named else ["origin/HEAD", "origin/main", "origin/master", "main", "master"]:
         found = subprocess.run(["git", "-C", str(ROOT), "merge-base", "HEAD", ref], capture_output=True, text=True)
         if found.returncode == 0:
             return found.stdout.strip()
-        if ref == os.environ.get("HOUSE_BASE"):
-            sys.exit(f"HOUSE_BASE {ref} is not a commit here")
-    return EMPTY_TREE
+    if named:
+        sys.exit(f"HOUSE_BASE {named} is not a commit here")
+    sys.exit("house rules not checked: no main branch. Set HOUSE_BASE to the commit this work starts from")
 
 
 def changes(base: str) -> tuple[dict[str, set[int]], set[str]]:
@@ -102,7 +105,11 @@ def lint(files: dict[str, set[int]], added: set[str]) -> list[str]:
 
 
 def main() -> int:
-    lines, added = changes(base_commit())
+    base = base_commit()
+    lines, added = changes(base)
+    if not lines:
+        print(f"house rules: nothing to check, no added lines since {base[:8]}")
+        return 0
     failures, typed = [], {}
     for name, numbers in lines.items():
         path = ROOT / name

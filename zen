@@ -13,6 +13,24 @@ PACKAGE = {
 }
 
 
+LOCKFILES = {"pnpm-lock.yaml": "pnpm add -D", "yarn.lock": "yarn add -D", "bun.lock": "bun add -d"}
+
+
+def install_command(project: Path) -> str:
+    """The command that adds lint packages an existing package.json lacks."""
+    try:
+        manifest = json.loads((project / "package.json").read_text())
+    except (OSError, ValueError):
+        return ""
+    have = {**manifest.get("dependencies", {}), **manifest.get("devDependencies", {})}
+    missing = [f"'{name}@{version}'" for name, version in PACKAGE["devDependencies"].items() if name not in have]
+    if not missing:
+        return ""
+    add = next((command for lock, command in LOCKFILES.items() if (project / lock).exists()), "npm install -D")
+    root = " -w" if (project / "pnpm-workspace.yaml").exists() else ""
+    return f"{add}{root} {' '.join(missing)}"
+
+
 def git(project: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(project), *args], capture_output=True, text=True).stdout.strip()
 
@@ -75,7 +93,7 @@ def write(project: Path, files: dict[str, bytes], create: list[str], conflict: l
             link.symlink_to(Path("../../.agents/skills") / skill)
     proposed = project / ".work/zen"
     for name in conflict:
-        target = proposed / name
+        target = proposed / name.lstrip(".")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(files[name])
     if conflict:
@@ -112,6 +130,8 @@ def main() -> int:
     else:
         print("Nothing was written. Add --apply to write.")
         return 0
+    if command := install_command(project):
+        print(f"Lint needs packages this project lacks. Add them: {command}")
     print("Next: fill in .agents/skills/zen-verify/app.md, then run: python3 scripts/house_check")
     return 0
 

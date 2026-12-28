@@ -36,6 +36,9 @@ Show it as written. Then, for each finding:
 - The run shows the break: fix it, commit, judge the new diff again.
 - A broken standard needs no run: fix it, or say why the rule does not apply.
 - A verdict expires when the diff changes.
+- Two fix rounds at most. Then judge once more and stop, even on FAIL.
+- Go on only for a serious finding: wrong behaviour, lost data, a security hole or an unmet agreed line.
+- List every finding left open with the result. Never call a FAIL a pass.
 - No run can settle it: the user decides. No voting.
 
 ## Judging a pull request
@@ -52,6 +55,6 @@ Look, never touch: nothing is posted, approved, pushed or checked out over your 
 
 - The verdict is shown as written.
 - Each finding has a run, is a broken standard answered at its line, or is left to the user.
-- The verdict matches the current diff.
+- The verdict matches the current diff, and findings left open are listed.
 
 Some pull request ideas came from [nomanr](https://github.com/nomanr).

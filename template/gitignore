@@ -2,10 +2,11 @@ node_modules/
 .venv/
 __pycache__/
 .env*
+!.env.example
 
 # working notes never get committed
 .work/
 ai-help/
-plans/
-specs/
+/plans/
+/specs/
 docs/superpowers/
